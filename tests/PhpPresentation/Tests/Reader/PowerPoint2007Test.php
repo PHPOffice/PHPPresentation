@@ -2270,6 +2270,46 @@ class PowerPoint2007Test extends TestCase
         self::assertEquals('FF4472C4', $oBorder->getColor()->getARGB());
     }
 
+    public function testThemeColorIsReadAsTheColorOfTheTheme(): void
+    {
+        $oPhpPresentation = new PhpPresentation();
+        $oShape = $oPhpPresentation->getActiveSlide()->createRichTextShape();
+        $oShape->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF000001'));
+        $oShape->getBorder()->setLineStyle(Border::LINE_SINGLE)->setColor(new Color('FF000002'));
+        $oCell = $oPhpPresentation->getActiveSlide()->createTableShape(1)->createRow()->getCell(0);
+        $oCell->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF000003'));
+
+        $file = tempnam(sys_get_temp_dir(), 'PhpPresentation');
+        (new PowerPoint2007Writer($oPhpPresentation))->save($file);
+
+        // PowerPoint names the colours of its palette after the theme, and its shades by their
+        // luminance: the second accent lighter by 40%, the second background darker by half
+        $oZip = new ZipArchive();
+        $oZip->open($file);
+        $sSlide = (string) preg_replace(
+            ['#<a:srgbClr val="000001">.*?</a:srgbClr>#s', '#<a:srgbClr val="000002">.*?</a:srgbClr>#s', '#<a:srgbClr val="000003">.*?</a:srgbClr>#s'],
+            ['<a:schemeClr val="accent1"/>', '<a:schemeClr val="accent2"><a:lumMod val="60000"/><a:lumOff val="40000"/></a:schemeClr>', '<a:schemeClr val="bg2"><a:lumMod val="50000"/></a:schemeClr>'],
+            (string) $oZip->getFromName('ppt/slides/slide1.xml'),
+            -1,
+            $count
+        );
+        self::assertEquals(3, $count);
+        $oZip->deleteName('ppt/slides/slide1.xml');
+        $oZip->addFromString('ppt/slides/slide1.xml', $sSlide);
+        $oZip->close();
+
+        $oPhpPresentationRead = (new PowerPoint2007())->load($file);
+        unlink($file);
+
+        // The colours of the theme this library writes, with the shades PowerPoint shows for them
+        $arrayShape = array_values((array) $oPhpPresentationRead->getActiveSlide()->getShapeCollection());
+        self::assertInstanceOf(RichText::class, $arrayShape[0]);
+        self::assertEquals('4F81BD', $arrayShape[0]->getFill()->getStartColor()->getRGB());
+        self::assertEquals('D99694', $arrayShape[0]->getBorder()->getColor()->getRGB());
+        self::assertInstanceOf(Table::class, $arrayShape[1]);
+        self::assertEquals('948A54', $arrayShape[1]->getRow(0)->getCell(0)->getFill()->getStartColor()->getRGB());
+    }
+
     public function testDrawingBorderSurvivesTheRoundTrip(): void
     {
         // the Reader reads a shape's p:spPr in two places, and a drawing goes through the other one
