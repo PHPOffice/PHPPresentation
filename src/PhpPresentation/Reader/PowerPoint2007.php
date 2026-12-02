@@ -184,6 +184,21 @@ class PowerPoint2007 implements ReaderInterface
     protected $themeFontsByMaster = [];
 
     /**
+     * The colours of the theme of the part being read, as RGB, by the name a scheme colour gives
+     * them: the name of the theme (`dk2`, `accent1`) and the one the colour map points at it (`tx2`).
+     *
+     * @var array<string, string>
+     */
+    protected $themeColors = [];
+
+    /**
+     * The colours of the theme of each master slide, by the object id of the master.
+     *
+     * @var array<int, array<string, string>>
+     */
+    protected $themeColorsByMaster = [];
+
+    /**
      * Can the current \PhpOffice\PhpPresentation\Reader\ReaderInterface read the file?
      */
     public function canRead(string $pFilename): bool
@@ -745,12 +760,14 @@ class PowerPoint2007 implements ReaderInterface
                 }
             }
 
-            // The fonts of the theme of the master the layout of the slide belongs to
+            // The fonts and the colours of the theme of the master the layout of the slide belongs to
             $this->themeFonts = [];
+            $this->themeColors = [];
             foreach ($this->arrayRels[$oSlide->getRelsIndex()] as $valueRel) {
                 if (self::REL_SLIDE_LAYOUT == $valueRel['Type']) {
                     $oLayout = $this->arraySlideLayouts[$this->resolve($oSlide->getRelsIndex(), $valueRel['Target'])] ?? null;
                     $this->themeFonts = null === $oLayout ? [] : $this->themeFontsByMaster[spl_object_id($oLayout->getSlideMaster())] ?? [];
+                    $this->themeColors = null === $oLayout ? [] : $this->themeColorsByMaster[spl_object_id($oLayout->getSlideMaster())] ?? [];
 
                     break;
                 }
@@ -785,8 +802,8 @@ class PowerPoint2007 implements ReaderInterface
             $oSlideMaster->setTextStyles(new TextStyle(false));
             $oSlideMaster->setRelsIndex($this->relsOf($partName));
 
-            // Load the theme first: the shapes and the layouts of the master name their fonts
-            // through it
+            // Load the theme first: the shapes and the layouts of the master name their fonts and
+            // their colours through it
             $this->themeFonts = [];
             foreach ($this->arrayRels[$oSlideMaster->getRelsIndex()] as $arrayRel) {
                 if (self::REL_THEME == $arrayRel['Type']) {
@@ -800,6 +817,18 @@ class PowerPoint2007 implements ReaderInterface
             }
             $this->themeFontsByMaster[spl_object_id($oSlideMaster)] = $this->themeFonts;
 
+            // ColorMapping: `bg1` or `tx1` name a colour of the theme through it
+            $colorMap = [];
+            $oElement = $xmlReader->getElement('/p:sldMaster/p:clrMap');
+            if ($oElement->hasAttributes()) {
+                foreach ($oElement->attributes as $attr) {
+                    $colorMap[$attr->nodeName] = $attr->nodeValue;
+                }
+                $oSlideMaster->colorMap->setMapping($colorMap);
+            }
+            $this->themeColors = $this->getThemeColors($oSlideMaster, $oSlideMaster->colorMap->getMapping());
+            $this->themeColorsByMaster[spl_object_id($oSlideMaster)] = $this->themeColors;
+
             // Background
             $oElement = $xmlReader->getElement('/p:sldMaster/p:cSld/p:bg');
             if ($oElement instanceof DOMElement) {
@@ -811,16 +840,6 @@ class PowerPoint2007 implements ReaderInterface
             $this->loadSlideShapes($xmlReader, $oSlideMaster, $arrayElements, $xmlReader);
 
             // Header & Footer
-
-            // ColorMapping
-            $colorMap = [];
-            $oElement = $xmlReader->getElement('/p:sldMaster/p:clrMap');
-            if ($oElement->hasAttributes()) {
-                foreach ($oElement->attributes as $attr) {
-                    $colorMap[$attr->nodeName] = $attr->nodeValue;
-                }
-                $oSlideMaster->colorMap->setMapping($colorMap);
-            }
 
             // TextStyles
             $arrayElementTxStyles = $xmlReader->getElements('/p:sldMaster/p:txStyles/*');
@@ -940,6 +959,7 @@ class PowerPoint2007 implements ReaderInterface
             }
 
             // ColorMapping
+            $this->themeColors = $this->themeColorsByMaster[spl_object_id($oSlideMaster)] ?? [];
             $oElement = $xmlReader->getElement('/p:sldLayout/p:clrMapOvr/a:overrideClrMapping');
             if ($oElement instanceof DOMElement && $oElement->hasAttributes()) {
                 $colorMap = [];
@@ -947,6 +967,7 @@ class PowerPoint2007 implements ReaderInterface
                     $colorMap[$attr->nodeName] = $attr->nodeValue;
                 }
                 $oSlideLayout->colorMap->setMapping($colorMap);
+                $this->themeColors = $this->getThemeColors($oSlideMaster, $colorMap);
             }
 
             // Shapes
@@ -1037,6 +1058,29 @@ class PowerPoint2007 implements ReaderInterface
         return $this->themeFonts[$typeface] ?? $typeface;
     }
 
+    /**
+     * The colours of the theme of a master as RGB, by the names of the theme and by the ones the
+     * colour map points at them.
+     *
+     * @param array<string, string> $colorMap
+     *
+     * @return array<string, string>
+     */
+    protected function getThemeColors(SlideMaster $oSlideMaster, array $colorMap): array
+    {
+        $colors = [];
+        foreach ($oSlideMaster->getAllSchemeColors() as $oSchemeColor) {
+            $colors[$oSchemeColor->getValue()] = $oSchemeColor->getRGB();
+        }
+        foreach ($colorMap as $name => $themeColor) {
+            if (isset($colors[$themeColor])) {
+                $colors[$name] = $colors[$themeColor];
+            }
+        }
+
+        return $colors;
+    }
+
     protected function loadSlideBackground(XMLReader $xmlReader, DOMElement $oElement, AbstractSlide $oSlide): void
     {
         // Background color
@@ -1095,6 +1139,7 @@ class PowerPoint2007 implements ReaderInterface
 
             // The notes master has a theme of its own
             $this->themeFonts = [];
+            $this->themeColors = [];
             $notesRels = $this->relsOf($partName);
             $this->loadRels($notesRels);
             foreach ($this->arrayRels[$notesRels] ?? [] as $arrayRel) {
@@ -2399,7 +2444,7 @@ class PowerPoint2007 implements ReaderInterface
             $oBorder->setLineStyle(Border::LINE_NONE);
         }
 
-        $oElementColor = $xmlReader->getElement('a:solidFill/a:srgbClr', $oElement);
+        $oElementColor = $xmlReader->getElement('a:solidFill/a:srgbClr', $oElement) ?? $xmlReader->getElement('a:solidFill/a:schemeClr', $oElement);
         if ($oElementColor instanceof DOMElement) {
             $oBorder->setColor($this->loadStyleColor($xmlReader, $oElementColor));
         }
@@ -2410,10 +2455,13 @@ class PowerPoint2007 implements ReaderInterface
         }
     }
 
+    /**
+     * A colour, given as RGB (`a:srgbClr`) or named after the theme (`a:schemeClr`).
+     */
     protected function loadStyleColor(XMLReader $xmlReader, DOMElement $oElement): Color
     {
         $oColor = new Color();
-        $oColor->setRGB($oElement->getAttribute('val'));
+        $oColor->setRGB('a:schemeClr' == $oElement->nodeName ? $this->getSchemeColorRGB($xmlReader, $oElement) : $oElement->getAttribute('val'));
         $oElementAlpha = $xmlReader->getElement('a:alpha', $oElement);
         if ($oElementAlpha instanceof DOMElement && $oElementAlpha->hasAttribute('val')) {
             // `a:alpha` counts in thousandths of a percent, which is the percent `setAlpha()` takes
@@ -2424,6 +2472,69 @@ class PowerPoint2007 implements ReaderInterface
         }
 
         return $oColor;
+    }
+
+    /**
+     * The RGB of a colour named after the theme, in the theme of the part being read, black when
+     * the theme has no colour of that name. PowerPoint names the shades of its palette by their
+     * luminance, the lightness of the colour in HSL, which `a:lumMod` scales and `a:lumOff` raises.
+     */
+    protected function getSchemeColorRGB(XMLReader $xmlReader, DOMElement $oElement): string
+    {
+        $rgb = $this->themeColors[$oElement->getAttribute('val')] ?? '000000';
+        $oElementLumMod = $xmlReader->getElement('a:lumMod', $oElement);
+        $oElementLumOff = $xmlReader->getElement('a:lumOff', $oElement);
+        if (null === $oElementLumMod && null === $oElementLumOff) {
+            return $rgb;
+        }
+
+        [$red, $green, $blue] = array_map(function (string $channel): float {
+            return hexdec($channel) / 255;
+        }, str_split($rgb, 2));
+        $max = max($red, $green, $blue);
+        $min = min($red, $green, $blue);
+        $lightness = ($max + $min) / 2;
+        $hue = 0;
+        $saturation = 0;
+        if ($max != $min) {
+            $delta = $max - $min;
+            $saturation = $lightness > 0.5 ? $delta / (2 - $max - $min) : $delta / ($max + $min);
+            if ($max == $red) {
+                $hue = ($green - $blue) / $delta + ($green < $blue ? 6 : 0);
+            } elseif ($max == $green) {
+                $hue = ($blue - $red) / $delta + 2;
+            } else {
+                $hue = ($red - $green) / $delta + 4;
+            }
+            $hue /= 6;
+        }
+
+        if (null !== $oElementLumMod) {
+            $lightness *= (int) $oElementLumMod->getAttribute('val') / 100000;
+        }
+        if (null !== $oElementLumOff) {
+            $lightness += (int) $oElementLumOff->getAttribute('val') / 100000;
+        }
+        $lightness = min(1, max(0, $lightness));
+
+        $upper = $lightness < 0.5 ? $lightness * (1 + $saturation) : $lightness + $saturation - $lightness * $saturation;
+        $lower = 2 * $lightness - $upper;
+        $rgb = '';
+        foreach ([$hue + 1 / 3, $hue, $hue - 1 / 3] as $channelHue) {
+            $channelHue -= floor($channelHue);
+            if ($channelHue < 1 / 6) {
+                $channel = $lower + ($upper - $lower) * 6 * $channelHue;
+            } elseif ($channelHue < 1 / 2) {
+                $channel = $upper;
+            } elseif ($channelHue < 2 / 3) {
+                $channel = $lower + ($upper - $lower) * (2 / 3 - $channelHue) * 6;
+            } else {
+                $channel = $lower;
+            }
+            $rgb .= sprintf('%02X', (int) round($channel * 255));
+        }
+
+        return $rgb;
     }
 
     /**
@@ -2514,7 +2625,7 @@ class PowerPoint2007 implements ReaderInterface
             $oFill = new Fill();
             $oFill->setFillType(Fill::FILL_SOLID);
 
-            $oElementColor = $xmlReader->getElement('a:srgbClr', $oElementFill);
+            $oElementColor = $xmlReader->getElement('a:srgbClr', $oElementFill) ?? $xmlReader->getElement('a:schemeClr', $oElementFill);
             if ($oElementColor instanceof DOMElement) {
                 $oFill->setStartColor($this->loadStyleColor($xmlReader, $oElementColor));
             }
