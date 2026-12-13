@@ -64,6 +64,9 @@ $shape->setName('Unique name')
 $slide->addShape($shape);
 ```
 
+If the file becomes unavailable during MIME detection, `getMimeType()` throws
+`PhpOffice\PhpPresentation\Exception\PhpPresentationException`.
+
 ## Base64
 
 ``` php
