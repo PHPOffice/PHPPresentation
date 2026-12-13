@@ -22,6 +22,7 @@ namespace PhpOffice\PhpPresentation\Shape\Drawing;
 
 use PhpOffice\Common\File as CommonFile;
 use PhpOffice\PhpPresentation\Exception\FileNotFoundException;
+use PhpOffice\PhpPresentation\Exception\PhpPresentationException;
 use PhpOffice\PhpPresentation\Shared\Metafile;
 
 class File extends AbstractDrawingAdapter
@@ -108,7 +109,12 @@ class File extends AbstractDrawingAdapter
             return image_type_to_mime_type($image[2]);
         }
 
-        return Metafile::getMimeType($contents) ?? mime_content_type($this->getPath());
+        $mimeType = Metafile::getMimeType($contents) ?? @mime_content_type($this->getPath());
+        if (false === $mimeType) {
+            throw new PhpPresentationException('Could not determine the MIME type of the drawing file.');
+        }
+
+        return $mimeType;
     }
 
     public function getIndexedFilename(): string

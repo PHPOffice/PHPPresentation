@@ -21,6 +21,7 @@ declare(strict_types=1);
 namespace PhpOffice\PhpPresentation\Tests\Shape\Drawing;
 
 use PhpOffice\PhpPresentation\Exception\FileNotFoundException;
+use PhpOffice\PhpPresentation\Exception\PhpPresentationException;
 use PhpOffice\PhpPresentation\Shape\Drawing\File;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -91,6 +92,17 @@ class FileTest extends TestCase
         $object = new File();
         self::assertInstanceOf(File::class, $object->setPath($pathFile));
         self::assertEquals($mimeType, $object->getMimeType());
+    }
+
+    public function testMimeTypeWhenTheFileBecomesUnavailable(): void
+    {
+        $path = dirname(__DIR__, 4) . '/resources/images/tiger.svg';
+        $object = $this->createPartialMock(File::class, ['getPath']);
+        // The SVG can be read, but the file is gone when the MIME probe opens it again.
+        $object->expects(self::exactly(3))->method('getPath')->willReturn($path, $path, $path . '.missing');
+
+        $this->expectException(PhpPresentationException::class);
+        $object->getMimeType();
     }
 
     public function testPathOfAFileWithNoMeasurableSize(): void
