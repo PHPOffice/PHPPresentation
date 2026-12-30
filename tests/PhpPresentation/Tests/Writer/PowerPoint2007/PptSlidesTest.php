@@ -66,6 +66,31 @@ class PptSlidesTest extends PhpPresentationTestCase
         $this->assertIsSchemaECMA376Valid();
     }
 
+    public function testAlignmentPlaceholder(): void
+    {
+        $oSlide = $this->oPresentation->getActiveSlide();
+        $oFooter = $oSlide->createRichTextShape();
+        $oFooter->setPlaceHolder(new Placeholder(Placeholder::PH_TYPE_FOOTER));
+        $oFooter->createTextRun('Centered footer');
+        $oFooter->getActiveParagraph()->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
+
+        $oTitle = $oSlide->createRichTextShape();
+        $oTitle->setPlaceHolder(new Placeholder(Placeholder::PH_TYPE_TITLE));
+        $oTitle->createTextRun('Inherited alignment');
+
+        $oPageNumber = $oSlide->createRichTextShape();
+        $oPageNumber->setPlaceHolder(new Placeholder(Placeholder::PH_TYPE_SLIDENUM));
+        $oPageNumber->setParagraphs([]);
+
+        $file = 'ppt/slides/slide1.xml';
+        $element = '/p:sld/p:cSld/p:spTree/p:sp[1]/p:txBody/a:bodyPr';
+        $this->assertZipXmlAttributeEquals($file, $element, 'anchor', Alignment::VERTICAL_CENTER);
+        $this->assertZipXmlAttributeNotExists($file, $element, 'anchorCtr');
+        $this->assertZipXmlAttributeNotExists($file, '/p:sld/p:cSld/p:spTree/p:sp[2]/p:txBody/a:bodyPr', 'anchor');
+        $this->assertZipXmlAttributeNotExists($file, '/p:sld/p:cSld/p:spTree/p:sp[3]/p:txBody/a:bodyPr', 'anchor');
+        $this->assertIsSchemaECMA376Valid();
+    }
+
     public function testAlignmentShapeAuto(): void
     {
         $oSlide = $this->oPresentation->getActiveSlide();

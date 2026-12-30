@@ -30,7 +30,7 @@ Below are the properties that you can set for a rich text shape.
 
 Properties that can be set for each paragraphs are as follow.
 
-- `alignment` <!-- see *[Alignment](#alignment)*-->
+- `alignment` see *[Alignment](#alignment)*
 - `bulletStyle` see *[Bullet](#bullet)*
 - `lineSpacing` see *Line Spacing*
 - `font` <!-- see *[Font](#font)*-->
@@ -146,6 +146,26 @@ $richText->getHyperlink()->setIsTextColorUsed(true);
 ```
 
 ## Paragraph
+
+### Alignment
+
+The PowerPoint2007 writer uses the active paragraph's vertical alignment for the entire text box, including placeholders.
+For example, to center the text vertically in a footer placeholder, use the following code.
+
+``` php
+<?php
+
+use PhpOffice\PhpPresentation\Shape\Placeholder;
+use PhpOffice\PhpPresentation\Style\Alignment;
+
+$footer = $slide->createRichTextShape();
+$footer->setPlaceHolder(new Placeholder(Placeholder::PH_TYPE_FOOTER));
+$footer->createTextRun('Footer');
+$footer->getActiveParagraph()->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
+```
+
+Leave the alignment at `Alignment::VERTICAL_BASE` or use `Alignment::VERTICAL_AUTO` to inherit the placeholder's vertical alignment.
+
 ### Bullet
 
 For a paragraph, you can define the bullet style.
