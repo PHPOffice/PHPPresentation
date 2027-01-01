@@ -97,6 +97,24 @@ class PowerPoint97Test extends TestCase
         self::assertCount(2, $oSlide->getShapeCollection());
     }
 
+    /**
+     * The anchor of a shape is its top, left, right and bottom: the height is bottom - top.
+     * Sample_00_01.pptx, the same presentation, has the text box at 170 x 180 with a size of 600 x 302.
+     */
+    public function testLoadFile01ShapeAnchor(): void
+    {
+        $file = PHPPRESENTATION_TESTS_BASE_DIR . '/resources/files/Sample_00_01.ppt';
+        $object = new PowerPoint97();
+        $oPhpPresentation = $object->load($file);
+
+        $oShape = $oPhpPresentation->getSlide(0)->getShapeCollection()[1];
+        self::assertInstanceOf('PhpOffice\\PhpPresentation\\Shape\\RichText', $oShape);
+        self::assertEquals(170, $oShape->getOffsetX());
+        self::assertEquals(180, $oShape->getOffsetY());
+        self::assertEquals(600, $oShape->getWidth());
+        self::assertEquals(302, $oShape->getHeight());
+    }
+
     public function testLoadFile01WithoutImages(): void
     {
         $file = PHPPRESENTATION_TESTS_BASE_DIR . '/resources/files/Sample_00_01.ppt';
