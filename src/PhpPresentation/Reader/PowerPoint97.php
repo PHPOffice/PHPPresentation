@@ -1335,7 +1335,7 @@ class PowerPoint97 implements ReaderInterface
                     $arrayReturn['length'] += 2;
                     $arrayReturn['width'] = (int) (self::getInt2d($stream, $pos + $arrayReturn['length']) / 6) - $arrayReturn['left'];
                     $arrayReturn['length'] += 2;
-                    $arrayReturn['height'] = (int) (self::getInt2d($stream, $pos + $arrayReturn['length']) / 6) - $arrayReturn['left'];
+                    $arrayReturn['height'] = (int) (self::getInt2d($stream, $pos + $arrayReturn['length']) / 6) - $arrayReturn['top'];
                     $arrayReturn['length'] += 2;
                     $pos += 8;
 
